@@ -4,7 +4,7 @@ import * as db from './db.js';
 import { EXERCISES } from './anim/exercises.js';
 import { play, still } from './anim/player.js';
 
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.1.1';
 const $ = s => document.querySelector(s), view = $('#view'), dock = $('#dock'), sheet = $('#sheet');
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const nf = n => n.toLocaleString('de-DE', { maximumFractionDigits: 2 });
@@ -291,6 +291,8 @@ if ('serviceWorker' in navigator && (location.hostname !== 'localhost' || locati
     const ready = w => { if (w && navigator.serviceWorker.controller) { update = w; if (tab === 'home') act.pick(pick); } };
     ready(reg.waiting);
     reg.addEventListener('updatefound', () => { const w = reg.installing; w.addEventListener('statechange', () => { if (w.state === 'installed') ready(w); }); });
+    if (had) reg.update().catch(() => {});                  // selbst nachfragen: nach einer Offline-Phase prüft der Browser sonst erst später
+    window.addEventListener('online', () => reg.update().catch(() => {}));
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
   }).catch(console.error);
 }
