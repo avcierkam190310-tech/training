@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Vorschau Animationen</title>
+<link rel="stylesheet" href="anim.css">
+<style>
+body{margin:0;background:#0d1117;color:#e9eef6;font:17px/1.45 -apple-system,system-ui,sans-serif;padding:20px 16px 48px}
+main{max-width:440px;margin:auto}section{margin-bottom:48px}
+h1{font-size:24px;line-height:1.2;margin:0 0 4px;text-wrap:balance}.t{color:#ff8258;margin:0 0 14px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0 16px}
+figure{margin:0;background:#151b25;border-radius:16px;padding:6px 6px 10px;text-align:center;font-size:14px;color:#a7b3c5}
+figure svg{height:160px!important}ul{padding-left:20px;margin:0}li{margin:6px 0}
+body.sheet main{max-width:none}.sheet .row{display:grid;grid-template-columns:repeat(var(--n,3),1fr);gap:8px;margin-bottom:8px}.sheet .row svg{height:var(--h,340px)!important;background:#1a212d;border-radius:12px}
+</style></head><body><main></main>
+<script type="module">
+import { EXERCISES } from './js/anim/exercises.js';
+import { play, still } from './js/anim/player.js';
+const q = new URLSearchParams(location.search), main = document.querySelector('main');
+const list = Object.entries(EXERCISES).filter(([id]) => !q.get('ex') || q.get('ex').split(',').includes(id)).slice(+(q.get('von') || 0), +(q.get('bis') || 99));
+if (q.has('pruef')) {                                     // Prüfbogen: ?pruef=0,0.5,1&ex=…&yaw=…&pitch=…
+  document.body.className = 'sheet'; if (q.has('spalten')) main.style.cssText = `display:grid;gap:6px;grid-template-columns:repeat(${q.get('spalten')},1fr)`;
+  const ks = (q.get('pruef') || '0,0.5,1').split(',').map(Number);
+  for (const [, ex] of list) {
+    if (q.has('yaw')) ex.camera = { yaw: +q.get('yaw'), pitch: +(q.get('pitch') || 0) };
+    const r = document.createElement('div'); r.className = 'row'; r.style.setProperty('--n', ks.length); r.style.setProperty('--h', (q.get('h') || 340) + 'px');
+    if (q.has('spalten')) r.style.display = 'contents';
+    r.append(...ks.map(k => still(ex, k))); main.append(r);
+  }
+} else for (const [, ex] of list) {
+  const s = document.createElement('section');
+  s.innerHTML = `<h1>${ex.name}</h1><p class="t">${ex.target}</p><div class="a"></div><div class="pair"><figure><figcaption>Start</figcaption></figure><figure><figcaption>Ende</figcaption></figure></div><ul>${ex.tips.map(t => `<li>${t}</li>`).join('')}</ul>`;
+  main.append(s);
+  const f = s.querySelectorAll('figure'); f[0].prepend(still(ex, 0)); f[1].prepend(still(ex, 1));
+  play(s.querySelector('.a'), ex);
+}
+</script></body></html>
