@@ -1,6 +1,6 @@
 // Speichert die komplette App für den Offline-Betrieb.
 // Bei jeder Änderung an der App VERSION erhöhen, sonst behält das iPhone den alten Stand.
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const CACHE = 'training-' + VERSION;
 const FILES = ['./', 'index.html', 'app.css', 'anim.css', 'manifest.webmanifest', 'js/app.js', 'js/plan.js', 'js/logic.js', 'js/db.js', 'js/anim/vec.js', 'js/anim/draw.js', 'js/anim/figure.js', 'js/anim/props.js', 'js/anim/exercises.js', 'js/anim/player.js', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/start-1206x2622.png'];
 
