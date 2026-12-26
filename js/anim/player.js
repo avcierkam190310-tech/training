@@ -47,6 +47,10 @@ function scene(svg, ex, path = true) {
 
 export function still(ex, k) { const svg = el('svg'); scene(svg, ex, false)(k); return svg; }
 
+// Kurz alle Animationen anhalten: Solange laufend gezeichnet wird, schiebt der Browser das Laden von Updates auf.
+const live = new Set(); let calm = false;
+export function hush(on) { calm = on; live.forEach(spin => spin()); }
+
 export function play(host, ex) {                            // host: Element, das die Animation aufnimmt
   const svg = el('svg'), draw = scene(svg, ex), T = ex.times, total = T.bottom + T.up + T.top + T.down;
   host.classList.add('stage');
@@ -54,15 +58,18 @@ export function play(host, ex) {                            // host: Element, da
   const tag = document.createElement('div'); tag.className = 'phase'; tag.innerHTML = '<b>Start</b><i><u></u></i><b>Ende</b>';
   const pause = document.createElement('div'); pause.className = 'paused'; pause.textContent = 'Pausiert · antippen zum Weiterlaufen';
   host.replaceChildren(svg, tag, pause);
-  let t = 0, last = 0, running = !matchMedia('(prefers-reduced-motion: reduce)').matches, raf = 0, visible = true;
+  let t = 0, last = 0, running = !matchMedia('(prefers-reduced-motion: reduce)').matches, raf = 0, nap = 0, visible = true;
   const kAt = s => { s %= total; if (s < T.bottom) return 0; s -= T.bottom; if (s < T.up) return ease(s / T.up); s -= T.up; if (s < T.top) return 1; return 1 - ease((s - T.top) / T.down); };
   const show = k => { draw(k); tag.style.setProperty('--k', k); tag.dataset.at = k < 0.03 ? 'start' : k > 0.97 ? 'ende' : ''; };
-  const loop = now => { if (!svg.isConnected && last) return; t += last ? Math.min(0.1, (now - last) / 1000) : 0; last = now; show(kAt(t)); raf = requestAnimationFrame(loop); };
-  const spin = () => { cancelAnimationFrame(raf); last = 0; if (running && visible) raf = requestAnimationFrame(loop); };
+  // Haltezeit am Start- und Endpunkt: dort wirklich ruhen, das spart Akku.
+  const hold = () => { const s = t % total, up = T.bottom + T.up; return s < T.bottom ? T.bottom - s : s >= up && s < up + T.top ? up + T.top - s : 0; };
+  const loop = now => { if (!svg.isConnected && last) return; t += last ? Math.min(0.1, (now - last) / 1000) : 0; last = now; show(kAt(t));
+    const h = hold(); if (h > 0.05) { t += h; last = 0; nap = setTimeout(() => { raf = requestAnimationFrame(loop); }, h * 1000); } else raf = requestAnimationFrame(loop); };
+  const spin = () => { cancelAnimationFrame(raf); clearTimeout(nap); last = 0; if (running && visible && !calm) raf = requestAnimationFrame(loop); };
   const set = on => { running = on; spin(); host.classList.toggle('is-paused', !on); host.setAttribute('aria-label', `${ex.name}: Animation ${on ? 'anhalten' : 'abspielen'}`); };
   const io = new IntersectionObserver(e => { visible = e.at(-1).isIntersecting; spin(); }); io.observe(host);   // außerhalb des Bildes ruht sie
   host.onclick = () => set(!running);
   host.onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); set(!running); } };
-  show(0); set(running);
-  return { stop: () => { running = false; io.disconnect(); cancelAnimationFrame(raf); }, seek: k => { set(false); show(k); } };
+  live.add(spin); show(0); set(running);
+  return { stop: () => { running = false; live.delete(spin); io.disconnect(); cancelAnimationFrame(raf); clearTimeout(nap); }, seek: k => { set(false); show(k); } };
 }
