@@ -2,9 +2,9 @@ import { DAYS, restFor, alternatives, stepFor, unitFor, isBodyweight } from './p
 import * as L from './logic.js';
 import * as db from './db.js';
 import { EXERCISES } from './anim/exercises.js';
-import { play, still } from './anim/player.js';
+import { play, still, hush } from './anim/player.js';
 
-const APP_VERSION = '1.1.1';
+const APP_VERSION = '1.1.2';
 const $ = s => document.querySelector(s), view = $('#view'), dock = $('#dock'), sheet = $('#sheet');
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const nf = n => n.toLocaleString('de-DE', { maximumFractionDigits: 2 });
@@ -278,21 +278,24 @@ document.addEventListener('change', e => {
 });
 
 // ---------- Start ----------
+const hasSW = 'serviceWorker' in navigator && (location.hostname !== 'localhost' || location.search.includes('sw')), had = hasSW && !!navigator.serviceWorker.controller;
+if (had && navigator.onLine) { hush(true); setTimeout(() => hush(false), 3000); }      // Animation wartet kurz auf die Suche nach Updates
 try {
   [sessions, active] = await Promise.all([db.allSessions(), db.getKV('active')]); active ??= null;
   cfg = { ...cfg, ...(await db.getKV('cfg')) }; if (active) tab = 'train'; render();
   navigator.storage?.persist?.();
 } catch (e) { console.error(e); view.innerHTML = '<div class="hero"><h1>Training</h1></div><div class="body"><div class="empty">Der Speicher ist gerade nicht erreichbar. Schließ die App ganz und öffne sie neu. Im privaten Modus funktioniert sie nicht.</div></div>'; }
 
-if ('serviceWorker' in navigator && (location.hostname !== 'localhost' || location.search.includes('sw'))) {
-  const had = !!navigator.serviceWorker.controller; let once = false;
+if (hasSW) {
+  let once = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !once) { once = true; location.reload(); } });
   navigator.serviceWorker.register('sw.js').then(reg => {
     const ready = w => { if (w && navigator.serviceWorker.controller) { update = w; if (tab === 'home') act.pick(pick); } };
     ready(reg.waiting);
     reg.addEventListener('updatefound', () => { const w = reg.installing; w.addEventListener('statechange', () => { if (w.state === 'installed') ready(w); }); });
-    if (had) reg.update().catch(() => {});                  // selbst nachfragen: nach einer Offline-Phase prüft der Browser sonst erst später
-    window.addEventListener('online', () => reg.update().catch(() => {}));
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
-  }).catch(console.error);
+    const look = async () => { if (!navigator.onLine) return; hush(true); await Promise.race([reg.update().catch(() => {}), new Promise(r => setTimeout(r, 2000))]); hush(false); };
+    if (had) look();                                       // selbst nachfragen, der Browser prüft sonst manchmal erst viel später
+    window.addEventListener('online', () => { if (tab !== 'train') look(); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && tab !== 'train') look(); });
+  }).catch(e => { hush(false); console.error(e); });
 }
