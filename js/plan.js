@@ -1,11 +1,11 @@
-// Trainingsplan, Ausweichübungen und Gewichtsschritte. Hier lassen sich Sätze, Wiederholungen und Pausen anpassen.
+// Trainingsplan, Ausweichübungen und Gewichtsschritte. focus und hero: Überschrift und Bild des Tages auf der Startseite. Hier lassen sich Sätze, Wiederholungen und Pausen anpassen.
 const t = (id, sets, min, max) => ({ id, sets, min, max });
 
 export const DAYS = {
-  A: { items: [t('schraegbankdruecken', 3, 6, 10), t('trizeps-ueberkopf', 3, 10, 15), t('sz-curls', 3, 8, 12), t('latzug', 3, 8, 12), t('beinpresse', 3, 8, 12), t('seitheben', 3, 12, 20), t('kabel-crunches', 3, 10, 15)] },
-  B: { items: [t('schraegbank-curls', 3, 8, 12), t('dips', 3, 6, 10), t('kabelrudern', 3, 8, 12), t('butterfly', 3, 10, 15), t('rdl', 3, 8, 10), t('hammercurls', 2, 10, 12), t('trizepsdruecken-kabel', 2, 10, 15)] },
-  C: { items: [t('flachbankdruecken', 3, 6, 10), t('preacher-curls', 3, 10, 12), t('trizepsdruecken-seil', 3, 10, 15), t('rudern-brustauflage', 3, 8, 12), t('schulterdruecken', 2, 8, 10), t('seitheben', 3, 12, 20), t('beinbeuger', 3, 10, 15), t('wadenheben', 3, 10, 15)] },
-  D: { optional: true, items: [t('sz-curls', 3, 10, 15), t('trizepsdruecken-seil', 3, 10, 15), t('kabelfliegende', 3, 10, 15), t('seitheben', 3, 10, 15), t('kabel-crunches', 3, 10, 15)] },
+  A: { focus: 'Brust, Rücken, Beine', hero: 'schraegbankdruecken', items: [t('schraegbankdruecken', 3, 6, 10), t('trizeps-ueberkopf', 3, 10, 15), t('sz-curls', 3, 8, 12), t('latzug', 3, 8, 12), t('beinpresse', 3, 8, 12), t('seitheben', 3, 12, 20), t('kabel-crunches', 3, 10, 15)] },
+  B: { focus: 'Arme, Brust, Rücken', hero: 'schraegbank-curls', items: [t('schraegbank-curls', 3, 8, 12), t('dips', 3, 6, 10), t('kabelrudern', 3, 8, 12), t('butterfly', 3, 10, 15), t('rdl', 3, 8, 10), t('hammercurls', 2, 10, 12), t('trizepsdruecken-kabel', 2, 10, 15)] },
+  C: { focus: 'Brust, Schultern, Beine', hero: 'schulterdruecken', items: [t('flachbankdruecken', 3, 6, 10), t('preacher-curls', 3, 10, 12), t('trizepsdruecken-seil', 3, 10, 15), t('rudern-brustauflage', 3, 8, 12), t('schulterdruecken', 2, 8, 10), t('seitheben', 3, 12, 20), t('beinbeuger', 3, 10, 15), t('wadenheben', 3, 10, 15)] },
+  D: { focus: 'Arme, Schultern, Bauch', hero: 'sz-curls', optional: true, items: [t('sz-curls', 3, 10, 15), t('trizepsdruecken-seil', 3, 10, 15), t('kabelfliegende', 3, 10, 15), t('seitheben', 3, 10, 15), t('kabel-crunches', 3, 10, 15)] },
 };
 export const ROTATION = ['A', 'B', 'C'];
 

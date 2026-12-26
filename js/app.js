@@ -4,7 +4,7 @@ import * as db from './db.js';
 import { EXERCISES } from './anim/exercises.js';
 import { play, still } from './anim/player.js';
 
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 const $ = s => document.querySelector(s), view = $('#view'), dock = $('#dock'), sheet = $('#sheet');
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const nf = n => n.toLocaleString('de-DE', { maximumFractionDigits: 2 });
@@ -13,11 +13,15 @@ const exName = id => EXERCISES[id]?.name || id;
 const dateLong = t => new Date(t).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
 const dateShort = t => new Date(t).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' });
 const setText = (sets, unit = true) => { const k = [...new Set(sets.map(s => s.kg))]; return k.length === 1 ? `${nf(k[0])} kg × ${sets.map(s => s.reps).join(' / ')}` : sets.map(s => `${nf(s.kg)} kg × ${s.reps}`).join(', '); };
-function ago(t) {
+function daysAgo(t) {
   const d0 = x => { const d = new Date(x); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()); };
   const n = Math.round((d0(Date.now()) - d0(t)) / 864e5);
-  return n <= 0 ? 'heute' : n === 1 ? 'gestern' : `vor ${n} Tagen`;
+  return n;
 }
+const ago = t => { const n = daysAgo(t); return n <= 0 ? 'heute' : n === 1 ? 'gestern' : `vor ${n} Tagen`; };
+const agoShort = t => { const n = daysAgo(t); return n <= 0 ? 'heute' : n === 1 ? 'gestern' : `${n} Tage`; };
+const thumbs = {}; const thumb = id => { const d = document.createElement('span'); d.className = 'thumb'; d.append((thumbs[id] ??= still(EXERCISES[id], 0.6)).cloneNode(true)); return d; };
+const fillThumbs = box => box.querySelectorAll('[data-thumb]').forEach(e => e.replaceWith(thumb(e.dataset.thumb)));
 
 let sessions = [], active = null, cfg = { intro: false, sound: true, lastBackup: 0 }, tab = 'home', pick = null, player = null, histEx = null, update = null;
 const saveCfg = () => guard(db.setKV('cfg', cfg));
@@ -53,27 +57,36 @@ document.addEventListener('pointerup', () => { keepAwake(); });
 // ---------- Ansichten ----------
 function render() {
   player?.stop(); player = null;
-  if (tab === 'train' && active) renderExercise(); else { if (tab === 'train') tab = 'home'; ({ home: renderHome, history: renderHistory, more: renderMore })[tab](); }
+  if (tab === 'train' && !active) tab = 'home';
+  view.className = tab; document.body.dataset.d = active?.day || L.suggestDay(sessions);
+  if (tab === 'train' && active) renderExercise(); else ({ home: renderHome, history: renderHistory, more: renderMore })[tab]();
   renderDock(); view.scrollTop = 0; keepAwake();
 }
-const tabs = () => `<nav class="tabs">${[['home', 'Training'], ['history', 'Verlauf'], ['more', 'Mehr']].map(([k, n]) => `<button data-act="tab" data-v="${k}" ${tab === k ? 'aria-current="page"' : ''}>${n}</button>`).join('')}</nav>`;
+const ICON = { home: '<path d="M4 9v6M7 6.5v11M17 6.5v11M20 9v6M7 12h10"/>', history: '<path d="M4 5v14h16M8 14l3.5-4 3 2.5L20 7"/>', more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.6"/>' };
+const tabs = () => `<nav class="tabs">${[['home', 'Training'], ['history', 'Verlauf'], ['more', 'Mehr']].map(([k, n]) => `<button data-act="tab" data-v="${k}" ${tab === k ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>${n}</button>`).join('')}</nav>`;
 
 function backupDue() { const since = sessions.filter(s => s.end > (cfg.lastBackup || 0)); return since.length >= 6 ? since.length : 0; }
 function renderHome() {
   const next = L.suggestDay(sessions), last = L.lastTrained(sessions); pick ??= active?.day || next;
-  const due = backupDue();
-  view.innerHTML = `<h1>Training</h1>
-    ${update ? `<div class="note ok"><span>Eine neue Version ist da.</span><button data-act="update">Laden</button></div>` : ''}
+  const due = backupDue(), day = DAYS[pick], setsOf = i => (cfg.intro ? Math.min(2, i.sets) : i.sets);
+  const when = d => (last[d] ? `zuletzt ${ago(last[d])}` : 'noch nie trainiert'), lead = active?.day === pick ? 'Läuft gerade' : !active && pick === next ? 'Als Nächstes dran' : day.optional ? 'Optional' : '';
+  player?.stop(); document.body.dataset.d = pick;
+  view.innerHTML = `<div class="hero"><div class="big" aria-hidden="true">${pick}</div><div class="top"><p>${lead ? `${lead}, ${when(pick)}` : when(pick)[0].toUpperCase() + when(pick).slice(1)}</p><h1>Tag ${pick}</h1></div><div class="fig" aria-hidden="true"></div>
+    <div class="cap"><b>${day.focus}</b><p class="num">${day.items.length} Übungen, ${day.items.reduce((n, i) => n + setsOf(i), 0)} Sätze</p></div></div>
+    <div class="body">
+    ${update ? `<div class="note"><span>Eine neue Version ist da.</span><button data-act="update">Laden</button></div>` : ''}
     ${due ? `<div class="note"><span>${due} Trainings sind noch nicht gesichert.</span><button data-act="export">Sichern</button></div>` : ''}
-    <div class="days">${Object.keys(DAYS).map(d => `<button class="day" data-act="pick" data-v="${d}" aria-pressed="${pick === d}"><span class="top"><b>${d}</b>${active?.day === d ? '<span class="chip">Läuft</span>' : !active && d === next ? '<span class="chip">Als Nächstes</span>' : DAYS[d].optional ? '<span class="chip grey">Optional</span>' : ''}</span><span>${last[d] ? `${ago(last[d])}, ${new Date(last[d]).toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' })}` : 'noch nie trainiert'}</span></button>`).join('')}</div>
+    <div class="days">${Object.keys(DAYS).map(d => `<button class="day ${d === (active?.day || next) ? 'next' : ''}" data-d="${d}" data-act="pick" data-v="${d}" aria-pressed="${pick === d}" aria-label="Tag ${d}, ${when(d)}"><b>${d}</b>${active?.day === d ? 'läuft' : last[d] ? agoShort(last[d]) : 'noch nie'}</button>`).join('')}</div>
     <label class="switch"><span>Einstiegswochen<small>Nur 2 Sätze pro Übung</small></span><input type="checkbox" role="switch" data-cfg="intro" ${cfg.intro ? 'checked' : ''}></label>
-    <h2>Tag ${pick}</h2><div class="list">${DAYS[pick].items.map(i => `<button class="item" data-act="info" data-v="${i.id}"><span>${exName(i.id)}</span><span class="r num">${cfg.intro ? Math.min(2, i.sets) : i.sets} × ${i.min}–${i.max}</span></button>`).join('')}</div>`;
+    <div class="list">${day.items.map(i => `<button class="item" data-act="info" data-v="${i.id}"><i data-thumb="${i.id}"></i><span class="nm">${exName(i.id)}<small class="num">${setsOf(i)} × ${i.min}–${i.max}</small></span></button>`).join('')}</div></div>`;
+  fillThumbs(view);
+  const fig = view.querySelector('.fig'); player = play(fig, EXERCISES[day.hero]); fig.removeAttribute('role'); fig.removeAttribute('aria-label'); fig.tabIndex = -1;
 }
 
 function renderDock() {
   if (tab === 'train' && active) {
     const e = active.entries[active.pos], isLast = active.entries.every((x, i) => i === active.pos || L.entryDone(x)), done = L.entryDone(e);
-    dock.innerHTML = `<div id="timer"></div><div class="nav"><button class="prev" data-act="prev" aria-label="Vorherige Übung" ${active.pos ? '' : 'disabled style="opacity:.35"'}>‹</button>${done && isLast ? '<button class="cta ok" data-act="finish">Training beenden</button>' : `<button class="${done ? 'cta' : ''}" style="flex:1;min-height:58px" data-act="next">Nächste Übung</button>`}</div>`;
+    dock.innerHTML = `<div id="timer"></div><div class="nav"><button class="prev" data-act="prev" aria-label="Vorherige Übung" ${active.pos ? '' : 'disabled style="opacity:.35"'}>‹</button>${done && isLast ? '<button class="cta" data-act="finish">Training beenden</button>' : `<button class="${done ? 'cta' : ''}" style="flex:1" data-act="next">Nächste Übung</button>`}</div>`;
     drawTimer(); return;
   }
   dock.innerHTML = (tab === 'home' ? (active ? `<button class="cta" data-act="resume">Training ${active.day} fortsetzen</button>` : `<button class="cta" data-act="start">Training ${pick} starten</button>`) : '') + tabs();
@@ -81,8 +94,9 @@ function renderDock() {
 
 function renderExercise() {
   const e = active.entries[active.pos], ex = EXERCISES[e.id];
-  view.innerHTML = `<div class="ex"><div class="head"><button data-act="home" aria-label="Zur Startseite">‹ Start</button><span class="mid num">Tag ${active.day} · ${active.pos + 1} von ${active.entries.length}</span><button data-act="overview">Übersicht</button></div>
-    <h1>${ex.name}</h1><p class="t">${ex.target}</p><div class="a"></div><div id="sets"></div>
+  view.innerHTML = `<div class="hero"><div class="head"><button data-act="home" aria-label="Zur Startseite">‹ Start</button><span class="mid num">Tag ${active.day} · ${active.pos + 1} von ${active.entries.length}</span><button data-act="overview">Übersicht</button></div>
+    <div class="prog" aria-hidden="true">${active.entries.map((x, i) => `<i class="${i === active.pos ? 'on' : L.entryDone(x) ? 'd' : ''}"></i>`).join('')}</div><div class="a"></div></div>
+    <div class="body"><h1>${ex.name}</h1><p class="t">${ex.target}</p><div id="sets"></div>
     <ul class="tips">${ex.tips.map(t => `<li>${t}</li>`).join('')}</ul></div>`;
   player = play(view.querySelector('.a'), ex); renderSets();
 }
@@ -131,16 +145,17 @@ setInterval(tick, 250);
 function renderHistory() {
   const counts = {}; for (const s of sessions) for (const e of s.entries) counts[e.id] = (counts[e.id] || 0) + 1;
   const ids = Object.keys(counts).sort((a, b) => exName(a).localeCompare(exName(b), 'de'));
-  if (!ids.length) { view.innerHTML = '<h1>Verlauf</h1><div class="empty">Nach deinem ersten Training siehst du hier die Gewichtskurve jeder Übung.</div>'; return; }
+  if (!ids.length) { view.innerHTML = '<div class="hero"><h1>Verlauf</h1></div><div class="body"><div class="empty">Nach deinem ersten Training siehst du hier die Gewichtskurve jeder Übung.</div></div>'; return; }
   if (!counts[histEx]) histEx = ids.reduce((a, b) => (counts[b] > counts[a] ? b : a));
-  const newest = sessions.slice().sort((a, b) => b.start - a.start);
-  view.innerHTML = `<h1>Verlauf</h1><select data-hist aria-label="Übung wählen">${ids.map(i => `<option value="${esc(i)}" ${i === histEx ? 'selected' : ''}>${esc(exName(i))}</option>`).join('')}</select>
-    <div class="chart"><div class="read num"></div><div class="plot"></div></div><p class="mut small">Höchstes Gewicht pro Training${isBodyweight(histEx) ? ', nur das Zusatzgewicht' : ''}. Tippe auf einen Punkt für Details.</p>
-    <h2>Alle Trainings</h2>${newest.map(s => `<details><summary><b>${s.day}</b><span>${dateLong(s.start)}</span></summary><div class="log">${s.entries.map(e => `<div>${esc(exName(e.id))}<span class="num">${setText(L.doneSets(e))}</span></div>`).join('')}<button class="danger" data-act="askdel" data-v="${esc(s.id)}">Training löschen</button></div></details>`).join('')}`;
-  drawChart(L.history(sessions, histEx));
+  const curve = L.history(sessions, histEx), newest = sessions.slice().sort((a, b) => b.start - a.start);
+  document.body.dataset.d = curve.at(-1).day;
+  view.innerHTML = `<div class="hero"><h1>Verlauf</h1><div class="pickex"><select data-hist aria-label="Übung wählen">${ids.map(i => `<option value="${esc(i)}" ${i === histEx ? 'selected' : ''}>${esc(exName(i))}</option>`).join('')}</select></div>
+    <div class="chart"><div class="read num"></div><div class="plot"></div></div></div><div class="body"><p class="mut small">Höchstes Gewicht pro Training${isBodyweight(histEx) ? ', nur das Zusatzgewicht' : ''}. Tippe auf einen Punkt für Details.</p>
+    <h2>Alle Trainings</h2>${newest.map(s => `<details data-d="${s.day}"><summary><b>${s.day}</b><span>${dateLong(s.start)}</span></summary><div class="log">${s.entries.map(e => `<div>${esc(exName(e.id))}<span class="num">${setText(L.doneSets(e))}</span></div>`).join('')}<button class="danger" data-act="askdel" data-v="${esc(s.id)}">Training löschen</button></div></details>`).join('')}</div>`;
+  drawChart(curve);
 }
 function drawChart(h) {
-  const plot = view.querySelector('.plot'), read = view.querySelector('.read'), W = plot.clientWidth || 340, H = 210, l = 40, r = 14, t = 12, b = 28;
+  const plot = view.querySelector('.plot'), read = view.querySelector('.read'), W = plot.clientWidth || 340, H = 200, l = 40, r = 14, t = 12, b = 28;
   let lo = Math.min(...h.map(p => p.kg)), hi = Math.max(...h.map(p => p.kg));
   const raw = Math.max((hi - lo) / 3, 1), mag = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 5, 10].map(x => x * mag).find(x => x >= raw);
   lo = Math.max(0, Math.floor(lo / step) * step); hi = Math.ceil(hi / step) * step; if (hi === lo) { hi += step; if (lo >= step) lo -= step; }
@@ -160,13 +175,13 @@ function drawChart(h) {
 
 // ---------- Mehr ----------
 function renderMore() {
-  view.innerHTML = `<h1>Mehr</h1><h2 style="margin-top:0">Sicherung</h2>
+  view.innerHTML = `<div class="hero"><h1>Mehr</h1></div><div class="body"><h2>Sicherung</h2>
     <p class="mut">Deine Daten liegen nur auf diesem Gerät. Wenn du die App vom Home-Bildschirm löschst, sind sie weg. Sichere sie ab und zu, zum Beispiel in „Dateien“.</p>
     <div class="row"><button data-act="export">Sichern</button><button data-act="import">Wiederherstellen</button></div>
     <p class="mut small" style="margin-top:10px">${count(sessions.length, 'Training', 'Trainings')} gespeichert. ${cfg.lastBackup ? `Letzte Sicherung ${ago(cfg.lastBackup)}.` : 'Noch keine Sicherung.'}</p>
-    <h2>Pausentimer</h2><label class="switch" style="margin-top:0"><span>Ton am Ende der Pause<small>Nur wenn die App offen ist</small></span><input type="checkbox" role="switch" data-cfg="sound" ${cfg.sound ? 'checked' : ''}></label>
+    <h2>Pausentimer</h2><label class="switch" style="margin:-8px 0 14px"><span>Ton am Ende der Pause<small>Nur wenn die App offen ist</small></span><input type="checkbox" role="switch" data-cfg="sound" ${cfg.sound ? 'checked' : ''}></label>
     <button style="width:100%" data-act="testbeep">Ton testen</button>
-    <p class="mut small" style="margin-top:28px">Version ${APP_VERSION}</p><input type="file" id="file" accept=".json,application/json" hidden>`;
+    <p class="mut small" style="margin-top:28px">Version ${APP_VERSION}</p><input type="file" id="file" accept=".json,application/json" hidden></div>`;
 }
 async function exportData() {
   const stamp = new Date(), name = `training-${stamp.getFullYear()}-${String(stamp.getMonth() + 1).padStart(2, '0')}-${String(stamp.getDate()).padStart(2, '0')}.json`;
@@ -210,11 +225,11 @@ const act = {
   swap() {
     const e = active.entries[active.pos], used = new Set(active.entries.filter(x => x !== e).map(x => x.id)), ids = [...new Set([e.from, ...alternatives(e.id), ...(e.from ? alternatives(e.from) : [])])].filter(i => i && i !== e.id && !used.has(i));
     openSheet(`<h3>Übung tauschen</h3><p class="mut">${ids.length ? 'Gleiche Muskelgruppe, gleiches Ziel. Schon abgehakte Sätze bleiben gespeichert.' : 'Alle passenden Alternativen kommen heute schon vor. Du kannst die Übung überspringen oder später machen.'}</p><div class="stack"></div><button data-act="close">Abbrechen</button>`);
-    for (const id of ids) { const b = document.createElement('button'); b.className = 'alt'; b.dataset.act = 'doswap'; b.dataset.v = id; b.innerHTML = `<span>${exName(id)}<small>${EXERCISES[id].target}</small></span>`; b.prepend(still(EXERCISES[id], 0.6)); sheet.querySelector('.stack').append(b); }
+    for (const id of ids) { const b = document.createElement('button'); b.className = 'alt'; b.dataset.act = 'doswap'; b.dataset.v = id; b.innerHTML = `<span>${exName(id)}<small>${EXERCISES[id].target}</small></span>`; b.prepend(thumb(id)); sheet.querySelector('.stack').append(b); }
   },
   doswap: v => { closeSheet(); go(L.swap(active, active.pos, v, sessions)); },
   overview() {
-    openSheet(`<h3>Training ${active.day}</h3><div class="list">${active.entries.map((e, i) => { const d = L.doneSets(e).length; return `<button class="item ${L.entryDone(e) ? 'done' : ''}" data-act="goto" data-v="${i}"><span>${exName(e.id)}</span><span class="r num ${!e.skipped && L.entryDone(e) ? 'tick' : ''}">${e.skipped ? 'Übersprungen' : L.entryDone(e) ? '✓' : `${d}/${e.sets.length}`}</span></button>`; }).join('')}</div>
+    openSheet(`<h3>Training ${active.day}</h3><div class="list">${active.entries.map((e, i) => { const d = L.doneSets(e).length; return `<button class="item ${L.entryDone(e) ? 'done' : ''}" data-act="goto" data-v="${i}"><span class="nm">${exName(e.id)}</span><span class="r num ${!e.skipped && L.entryDone(e) ? 'tick' : ''}">${e.skipped ? 'Übersprungen' : L.entryDone(e) ? '✓' : `${d}/${e.sets.length}`}</span></button>`; }).join('')}</div>
       <button class="cta" data-act="finish">Training beenden</button><button class="danger" data-act="askdiscard">Training verwerfen</button><button data-act="close">Zurück</button>`);
   },
   askdiscard: () => ask('Training verwerfen?', 'Alle Eintragungen von heute gehen verloren.', 'Verwerfen', 'discard', 'danger'),
@@ -229,11 +244,11 @@ const act = {
     const s = L.finish(active); try { await db.saveFinished(s); } catch (e) { console.error(e); return toast('Speichern hat nicht geklappt. Versuch es noch einmal.'); }
     sessions.push(s); active = null; tab = 'home'; pick = null; render();
     const up = s.entries.filter(L.readyForMore), n = s.entries.reduce((a, e) => a + e.sets.length, 0);
-    openSheet(`<h3>Training ${s.day} gespeichert</h3><p class="mut num">${count(Math.max(1, Math.round((s.end - s.start) / 6e4)), 'Minute', 'Minuten')}, ${count(n, 'Satz', 'Sätze')}</p>${up.length ? `<p>Nächstes Mal mehr Gewicht:</p><div class="list">${up.map(e => `<div class="item"><span>${exName(e.id)}</span><span class="r num">${nf(Math.max(...e.sets.map(x => x.kg)) + stepFor(e.id))} kg</span></div>`).join('')}</div>` : ''}<button class="cta" data-act="close">Fertig</button>`);
+    openSheet(`<h3>Training ${s.day} gespeichert</h3><p class="mut num">${count(Math.max(1, Math.round((s.end - s.start) / 6e4)), 'Minute', 'Minuten')}, ${count(n, 'Satz', 'Sätze')}</p>${up.length ? `<p>Nächstes Mal mehr Gewicht:</p><div class="list">${up.map(e => `<div class="item"><span class="nm">${exName(e.id)}</span><span class="r num">${nf(Math.max(...e.sets.map(x => x.kg)) + stepFor(e.id))} kg</span></div>`).join('')}</div>` : ''}<button class="cta" data-act="close">Fertig</button>`);
   },
   rest(v) { const r = active.rest; if (!r) return; r.end = Math.max(Date.now(), r.end + v * 1000); r.total = Math.max(r.total, (r.end - Date.now()) / 1000); saveActive(); drawTimer(); },
   restoff() { active.rest = null; saveActive(); drawTimer(); },
-  info(v) { const ex = EXERCISES[v]; openSheet(`<div class="info"><h3>${ex.name}</h3><p class="t" style="color:#ff9069">${ex.target}</p><div class="a"></div><ul class="tips">${ex.tips.map(t => `<li>${t}</li>`).join('')}</ul></div><button data-act="close">Schließen</button>`); sheetPlayer = play(sheet.querySelector('.a'), ex); },
+  info(v) { const ex = EXERCISES[v]; openSheet(`<div class="info"><h3>${ex.name}</h3><p class="t">${ex.target}</p><div class="a"></div><ul class="tips">${ex.tips.map(t => `<li>${t}</li>`).join('')}</ul></div><button data-act="close">Schließen</button>`); sheetPlayer = play(sheet.querySelector('.a'), ex); },
   close: closeSheet, export: exportData, import: () => $('#file').click(),
   async doimport() { try { await db.replaceAll(incoming.list); sessions = incoming.list; if (incoming.settings) { cfg.intro = !!incoming.settings.intro; cfg.sound = incoming.settings.sound !== false; } cfg.lastBackup = Date.now(); saveCfg(); closeSheet(); pick = null; render(); toast('Sicherung wiederhergestellt'); } catch (e) { console.error(e); toast('Wiederherstellen hat nicht geklappt'); } },
   askdel: v => { const s = sessions.find(x => x.id === v); ask('Training löschen?', `Training ${s.day} vom ${dateLong(s.start)} wird endgültig gelöscht.`, 'Löschen', 'dodel', 'danger'); sheet.dataset.id = v; },
@@ -267,7 +282,7 @@ try {
   [sessions, active] = await Promise.all([db.allSessions(), db.getKV('active')]); active ??= null;
   cfg = { ...cfg, ...(await db.getKV('cfg')) }; if (active) tab = 'train'; render();
   navigator.storage?.persist?.();
-} catch (e) { console.error(e); view.innerHTML = '<h1>Training</h1><div class="empty">Der Speicher ist gerade nicht erreichbar. Schließ die App ganz und öffne sie neu. Im privaten Modus funktioniert sie nicht.</div>'; }
+} catch (e) { console.error(e); view.innerHTML = '<div class="hero"><h1>Training</h1></div><div class="body"><div class="empty">Der Speicher ist gerade nicht erreichbar. Schließ die App ganz und öffne sie neu. Im privaten Modus funktioniert sie nicht.</div></div>'; }
 
 if ('serviceWorker' in navigator && (location.hostname !== 'localhost' || location.search.includes('sw'))) {
   const had = !!navigator.serviceWorker.controller; let once = false;
